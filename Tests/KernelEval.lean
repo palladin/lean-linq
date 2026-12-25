@@ -1,8 +1,13 @@
-import LeanLinq
+module
 
-/-! The kernel evaluates the query compiler, so a proof can pin compiled SQL
-with `decide +kernel`. These fail if the compiler calls a function the kernel
-gets stuck on, such as `toString` for a number or `String.intercalate`. -/
+import LeanLinq
+meta import LeanLinq
+
+/-! The kernel evaluates the query compiler from inside a module, so a
+downstream proof can pin compiled SQL with `decide +kernel`. A module's kernel
+unfolds only exposed definitions. So these fail if the compiler calls a core
+function whose body isn't exposed, such as `toString` for a number or
+`String.intercalate`, or one the kernel gets stuck on, such as `String.replace`. -/
 
 namespace KernelEval
 open LeanLinq
@@ -26,7 +31,6 @@ def adults := query! C {
 
 def page := Query.from' (ts := C) orgs |>.limit 10 |>.offset 20
 
-set_option maxRecDepth 100000
 
 example : (adults.toSql .postgres).sql =
     "SELECT \"a0\".\"Id\" AS \"Id\", \"a1\".\"Title\" AS \"Org\" FROM \"Users\" \"a0\" INNER JOIN \"Orgs\" \"a1\" ON (\"a0\".\"Org\" = \"a1\".\"Id\") WHERE (\"a1\".\"Id\" = :org) AND (\"a0\".\"Age\" > :p1) ORDER BY \"a0\".\"Name\" ASC NULLS FIRST" := by
@@ -42,15 +46,31 @@ example : (page.toSql .sqlServer).sql =
     "SELECT [a0].[Id] AS [Id], [a0].[Title] AS [Title] FROM [Orgs] [a0] ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY" := by
   decide +kernel
 
+def empty := Query.from' (ts := C) orgs |>.limit 0
+
+example : (empty.toSql .sqlServer).sql =
+    "SELECT TOP (0) [a1].[Id] AS [Id], [a1].[Title] AS [Title] FROM (SELECT [a0].[Id] AS [Id], [a0].[Title] AS [Title] FROM [Orgs] [a0] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY) [a1]" := by
+  decide +kernel
+
+example : (page.toSql .mysql).sql =
+    "SELECT `a0`.`Id` AS `Id`, `a0`.`Title` AS `Title` FROM `Orgs` `a0` LIMIT 10 OFFSET 20" := by
+  decide +kernel
+
 /-! The helpers agree with the functions they stand in for. -/
 
 #guard [0, 7, 10, 99, 100, 18446744073709551615].all fun n => Text.nat n == toString n
 #guard [0, 5, -1, -10, -4096].all fun (i : Int) => Text.int i == toString i
 #guard [[], ["a"], ["a", "b"], ["", "", "c"]].all fun parts =>
   Text.join ", " parts == String.intercalate ", " parts
-#guard ["", "a\"b", "\"\"", "plain"].all fun s =>
-  Text.replaceChar s '"' "\"\"" == s.replace "\"" "\"\""
+#guard ["", "a\"b", "\"\"", "plain", "a]b`c", "]]", "é\"😀"].all fun s =>
+  Text.replaceChar s '"' "\"\"" == s.replace "\"" "\"\"" &&
+    Text.replaceChar s ']' "]]" == s.replace "]" "]]" &&
+    Text.replaceChar s '`' "``" == s.replace "`" "``"
+#guard [DateUnit.day, .month, .year].all fun u => u.upperName == u.token.toUpper
 #guard Text.natOfDigits? "120".toList 0 == some 120
 #guard Text.natOfDigits? "1x".toList 0 == none
+#guard Text.natOfDigits? "010".toList 0 == some 10
+-- `String.toNat?` reads `1_0` as 10. No alias the compiler makes holds a `_`.
+#guard Text.natOfDigits? "1_0".toList 0 == none
 
 end KernelEval

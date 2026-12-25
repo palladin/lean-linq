@@ -146,7 +146,7 @@ def GroupCompileEnv.isPredicate (env : GroupCompileEnv ks) {c : SqlType} (ref : 
   (env.get ref).isPredicate
 
 def projectGroupValue (alias sql : String) : CompileM String := do
-  let name := s!"g{(← get).groupItems.size}"
+  let name := "g" ++ Text.nat (← get).groupItems.size
   modify fun st => { st with groupItems := st.groupItems.push (name, sql) }
   return s!"{← quote alias}.{← quote name}"
 
@@ -510,11 +510,11 @@ def QueryP.compileStmt (dropOrders : Bool := false) : QueryA ts s → CompileM S
           if lim? == some 0 then
             let alias ← freshAlias
             let sel := Text.join ", " (← aliasSelect alias s₀)
-            return s!"SELECT TOP (0) {sel} FROM ({inner}{ob} OFFSET {offN} ROWS FETCH NEXT 1 ROWS ONLY) {← quote alias}"
+            return s!"SELECT TOP (0) {sel} FROM ({inner}{ob} OFFSET {Text.nat offN} ROWS FETCH NEXT 1 ROWS ONLY) {← quote alias}"
           let fetch := match lim? with
             | some l => s!" FETCH NEXT {Text.nat l} ROWS ONLY"
             | none => ""
-          return s!"{inner}{ob} OFFSET {offN} ROWS{fetch}"
+          return s!"{inner}{ob} OFFSET {Text.nat offN} ROWS{fetch}"
       | .sqlite =>
           return match lim?, off? with
             | some l, some o => s!"{inner} LIMIT {Text.nat l} OFFSET {Text.nat o}"

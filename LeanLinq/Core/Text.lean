@@ -4,9 +4,12 @@ module
 
 /-! Text building blocks the compiler uses, written by structural recursion.
 
-Lean's kernel evaluates these, where it gets stuck on `toString` for numbers,
-`String.intercalate` and `String.replace`. With them a downstream proof can
-check compiled SQL by evaluation: `example : q.toSql.sql = "…" := by decide +kernel`. -/
+A proof in a downstream module can then check compiled SQL by evaluation:
+`example : q.toSql.sql = "…" := by decide +kernel`. Inside a module the kernel
+unfolds only definitions whose bodies are exposed. Core doesn't expose
+`toString` for numbers, `String.intercalate`, `String.toUpper` or
+`String.startsWith`, and `String.replace` and `String.toNat?` get stuck in any
+file. These are exposed and give the same text. -/
 
 namespace LeanLinq.Text
 
@@ -23,15 +26,15 @@ def digits : (fuel : Nat) → (n : Nat) → (acc : List Char) → List Char
       let acc := digit (n % 10) :: acc
       if n / 10 = 0 then acc else digits fuel (n / 10) acc
 
-/-- `n` in decimal, as `toString n`. -/
+/-- `n` in decimal, the text of `toString n`. -/
 def nat (n : Nat) : String := String.ofList (digits (n + 1) n [])
 
-/-- `i` in decimal, as `toString i`. -/
+/-- `i` in decimal, the text of `toString i`. -/
 def int : Int → String
   | .ofNat n => nat n
   | .negSucc n => "-" ++ nat (n + 1)
 
-/-- `parts` with `sep` between them, as `String.intercalate sep parts`. -/
+/-- `parts` with `sep` between them, the text of `String.intercalate sep parts`. -/
 def join (sep : String) : List String → String
   | [] => ""
   | [part] => part
@@ -48,8 +51,9 @@ def digitValue? (c : Char) : Option Nat :=
   else if c == '6' then some 6 else if c == '7' then some 7 else if c == '8' then some 8
   else if c == '9' then some 9 else none
 
-/-- The number that decimal `digits` spell after `acc`, or `none` for any other character. -/
-def natOfDigits? : (digits : List Char) → (acc : Nat) → Option Nat
+/-- The number that the decimal digits `cs` spell after `acc`, or `none` for any
+other character. Unlike `String.toNat?` it takes no `_` between digits. -/
+def natOfDigits? : (cs : List Char) → (acc : Nat) → Option Nat
   | [], acc => some acc
   | c :: cs, acc => (digitValue? c).bind fun d => natOfDigits? cs (acc * 10 + d)
 

@@ -15,6 +15,7 @@ import Tests.Raise
 import Tests.TransactionLifecycle
 import Tests.DDL
 import Tests.ModuleImport
+import Tests.KernelEval
 
 /-! # Golden-test runner
 

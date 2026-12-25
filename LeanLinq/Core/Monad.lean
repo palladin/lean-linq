@@ -82,7 +82,7 @@ def withProjectedSource (m : CompileM α) : CompileM α := do
 def checkFieldScope (alias column : String) : CompileM Unit := do
   let st ← get
   let index? := match alias.toList with
-    | 'a' :: digit :: digits => Text.natOfDigits? (digit :: digits) 0
+    | 'a' :: c :: cs => Text.natOfDigits? (c :: cs) 0
     | _ => none
   let forbidden : Bool :=
     if alias.isEmpty then st.derivedDepth > 0
