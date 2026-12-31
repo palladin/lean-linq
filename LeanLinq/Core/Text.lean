@@ -9,7 +9,11 @@ A proof in a downstream module can then check compiled SQL by evaluation:
 unfolds only definitions whose bodies are exposed. Core doesn't expose
 `toString` for numbers, `String.intercalate`, `String.toUpper` or
 `String.startsWith`, and `String.replace` and `String.toNat?` get stuck in any
-file. These are exposed and give the same text. -/
+file. These helpers are exposed and give the same text.
+
+The query builders must also expose their bodies. Grouped queries built
+with `groupBy` still use private representations in `LeanLinq.Core.Grouped`,
+so their SQL cannot be checked this way. -/
 
 namespace LeanLinq.Text
 
@@ -34,11 +38,11 @@ def int : Int → String
   | .ofNat n => nat n
   | .negSucc n => "-" ++ nat (n + 1)
 
-/-- `parts` with `sep` between them, the text of `String.intercalate sep parts`. -/
+/-- `parts` with `sep` between them, the text of `String.intercalate sep parts`.
+Folding left lets the runtime reuse the accumulator for large SQL `IN` lists. -/
 def join (sep : String) : List String → String
   | [] => ""
-  | [part] => part
-  | part :: rest => part ++ sep ++ join sep rest
+  | part :: rest => rest.foldl (fun acc item => acc ++ sep ++ item) part
 
 /-- `s` with each `c` replaced by `to`. -/
 def replaceChar (s : String) (c : Char) (to : String) : String :=

@@ -29,14 +29,20 @@ def adults := query! C {
   select ![u["Id"].as "Id", o["Title"].as "Org"]
 }
 
-def page := Query.from' (ts := C) orgs |>.limit 10 |>.offset 20
-
-
 example : (adults.toSql .postgres).sql =
     "SELECT \"a0\".\"Id\" AS \"Id\", \"a1\".\"Title\" AS \"Org\" FROM \"Users\" \"a0\" INNER JOIN \"Orgs\" \"a1\" ON (\"a0\".\"Org\" = \"a1\".\"Id\") WHERE (\"a1\".\"Id\" = :org) AND (\"a0\".\"Age\" > :p1) ORDER BY \"a0\".\"Name\" ASC NULLS FIRST" := by
   decide +kernel
 
 example : (adults.toSqlChecked .postgres).toOption.isSome = true := by decide +kernel
+
+def byIds := Query.from' (ts := C) orgs
+  |>.where' (fun o => o["Id"].inValues [2, 5, 9])
+
+example : (byIds.toSql .postgres).sql =
+    "SELECT \"a0\".\"Id\" AS \"Id\", \"a0\".\"Title\" AS \"Title\" FROM \"Orgs\" \"a0\" WHERE \"a0\".\"Id\" IN (:p0, :p1, :p2)" := by
+  decide +kernel
+
+def page := Query.from' (ts := C) orgs |>.limit 10 |>.offset 20
 
 example : (page.toSql .sqlite).sql =
     "SELECT \"a0\".\"Id\" AS \"Id\", \"a0\".\"Title\" AS \"Title\" FROM \"Orgs\" \"a0\" LIMIT 10 OFFSET 20" := by
