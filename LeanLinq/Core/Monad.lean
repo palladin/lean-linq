@@ -1,5 +1,6 @@
 module
 
+public import LeanLinq.Core.Text
 public import LeanLinq.Core.Value
 
 @[expose] public section
@@ -80,7 +81,9 @@ def withProjectedSource (m : CompileM α) : CompileM α := do
 
 def checkFieldScope (alias column : String) : CompileM Unit := do
   let st ← get
-  let index? := if alias.startsWith "a" then (alias.drop 1).toString.toNat? else none
+  let index? := match alias.toList with
+    | 'a' :: c :: cs => Text.natOfDigits? (c :: cs) 0
+    | _ => none
   let forbidden : Bool :=
     if alias.isEmpty then st.derivedDepth > 0
     else match index? with
@@ -91,7 +94,7 @@ def checkFieldScope (alias column : String) : CompileM Unit := do
 /-- Allocate a fresh source alias: `a0`, `a1`, … -/
 def freshAlias : CompileM String := fun _ =>
   modifyGet fun st =>
-    (s!"a{st.aliasCounter}", { st with aliasCounter := st.aliasCounter + 1 })
+    (s!"a{Text.nat st.aliasCounter}", { st with aliasCounter := st.aliasCounter + 1 })
 
 /-- Parameter prefix: `@` for SQL Server, `:` for SQLite/PostgreSQL. -/
 def DatabaseType.paramPrefix : DatabaseType → String
@@ -101,9 +104,9 @@ def DatabaseType.paramPrefix : DatabaseType → String
 /-- Quote an identifier: `[x]` for SQL Server, `"x"` for SQLite/PostgreSQL. -/
 def DatabaseType.quoteIdent (db : DatabaseType) (s : String) : String :=
   match db with
-  | .sqlServer => "[" ++ s.replace "]" "]]" ++ "]"
-  | .mysql => "`" ++ s.replace "`" "``" ++ "`"
-  | _ => "\"" ++ s.replace "\"" "\"\"" ++ "\""
+  | .sqlServer => "[" ++ Text.replaceChar s ']' "]]" ++ "]"
+  | .mysql => "`" ++ Text.replaceChar s '`' "``" ++ "`"
+  | _ => "\"" ++ Text.replaceChar s '"' "\"\"" ++ "\""
 
 def quote (s : String) : CompileM String := fun db => pure (db.quoteIdent s)
 
@@ -111,7 +114,7 @@ def quote (s : String) : CompileM String := fun db => pure (db.quoteIdent s)
 return its placeholder. -/
 def pushParam (v : SqlValue) : CompileM String := fun db =>
   modifyGet fun st =>
-    let name := s!"{db.paramPrefix}p{st.params.size}"
+    let name := s!"{db.paramPrefix}p{Text.nat st.params.size}"
     (name, { st with params := st.params.push (name, v) })
 
 /-- Reference a user-named parameter (`@minAge` / `:minAge`). Its value is

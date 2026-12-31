@@ -25,7 +25,8 @@ def DateUnit.token : DateUnit → String
 def DateUnit.strftimeFmt : DateUnit → String
   | .day => "%d" | .month => "%m" | .year => "%Y"
 
-/-- `EXTRACT` field name (PostgreSQL) / part function (SQL Server). -/
+/-- `EXTRACT` field name (PostgreSQL) / part function (SQL Server) /
+`DATE_ADD` unit (MySQL). -/
 def DateUnit.upperName : DateUnit → String
   | .day => "DAY" | .month => "MONTH" | .year => "YEAR"
 

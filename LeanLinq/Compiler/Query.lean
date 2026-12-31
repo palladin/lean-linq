@@ -26,7 +26,7 @@ def renderFroms (froms : Array (Bool × String)) : String :=
 
 def renderWheres (wheres : Array String) : String :=
   if wheres.isEmpty then ""
-  else s!" WHERE {String.intercalate " AND " wheres.toList}"
+  else s!" WHERE {Text.join " AND " wheres.toList}"
 
 /-- The clauses accumulated while walking a spine, plus statement-level
 modifiers. No string inspection anywhere: DISTINCT is a fact about the
@@ -146,7 +146,7 @@ def GroupCompileEnv.isPredicate (env : GroupCompileEnv ks) {c : SqlType} (ref : 
   (env.get ref).isPredicate
 
 def projectGroupValue (alias sql : String) : CompileM String := do
-  let name := s!"g{(← get).groupItems.size}"
+  let name := "g" ++ Text.nat (← get).groupItems.size
   modify fun st => { st with groupItems := st.groupItems.push (name, sql) }
   return s!"{← quote alias}.{← quote name}"
 
@@ -200,7 +200,7 @@ def SqlExprP.compile : SqlExpr ts c → CompileM String
   -- an empty IN list is invalid SQL (PostgreSQL/SQL Server reject `IN ()`);
   -- SQL's `x IN (empty)` is FALSE without evaluating x, so compile exactly that
   | .inList _ []   => return "(1 = 0)"
-  | .inList e es   => return s!"{← valueWrap e.isPredicate (← e.compile)} IN ({String.intercalate ", " (← SqlExprP.compileList es)})"
+  | .inList e es   => return s!"{← valueWrap e.isPredicate (← e.compile)} IN ({Text.join ", " (← SqlExprP.compileList es)})"
   | .inSub e sub   => return s!"{← valueWrap e.isPredicate (← e.compile)} IN ({← withCompileStatement sub.compileStmt})"
   | .existsSub sub => return s!"EXISTS ({← withCompileStatement sub.compileStmt})"
   | .scalarSub sub => return s!"({← withCompileStatement sub.compileScalar})"
@@ -260,12 +260,12 @@ def SqlExprP.compile : SqlExpr ts c → CompileM String
           let p ← pushParam (.int n)
           return s!"DATEADD({u.token}, {p}, {x})"
       | .sqlite =>
-          let amount := if n ≥ 0 then s!"+{n}" else toString n
+          let amount := if n ≥ 0 then s!"+{Text.int n}" else Text.int n
           return s!"datetime({x}, '{amount} {u.token}')"
       | .postgres =>
-          return s!"({x} + INTERVAL '{n} {u.token}')"
+          return s!"({x} + INTERVAL '{Text.int n} {u.token}')"
       | .mysql =>
-          return s!"DATE_ADD({x}, INTERVAL {n} {u.token.toUpper})"
+          return s!"DATE_ADD({x}, INTERVAL {Text.int n} {u.upperName})"
   | .dateDiff u a b => do
       let x ← a.compile
       let y ← b.compile
@@ -329,7 +329,7 @@ def GroupedExprP.compile (keys : GroupCompileEnv ks) :
   -- an empty IN list is invalid SQL (PostgreSQL/SQL Server reject `IN ()`);
   -- SQL's `x IN (empty)` is FALSE without evaluating x, so compile exactly that
   | .inList _ .nil   => return "(1 = 0)"
-  | .inList e es   => return s!"{← valueWrap (e.isPredicate keys.isPredicate) (← e.compile keys)} IN ({String.intercalate ", " (← GroupedExprsP.compileList keys es)})"
+  | .inList e es   => return s!"{← valueWrap (e.isPredicate keys.isPredicate) (← e.compile keys)} IN ({Text.join ", " (← GroupedExprsP.compileList keys es)})"
   | .caseWhen c a b =>
       return s!"CASE WHEN {← predWrap (c.isPredicate keys.isPredicate) (← c.compile keys)} THEN {← valueWrap (a.isPredicate keys.isPredicate) (← a.compile keys)} ELSE {← valueWrap (b.isPredicate keys.isPredicate) (← b.compile keys)} END"
   | .aggE op e => do
@@ -391,12 +391,12 @@ def GroupedExprP.compile (keys : GroupCompileEnv ks) :
           let p ← pushParam (.int n)
           return s!"DATEADD({u.token}, {p}, {x})"
       | .sqlite =>
-          let amount := if n ≥ 0 then s!"+{n}" else toString n
+          let amount := if n ≥ 0 then s!"+{Text.int n}" else Text.int n
           return s!"datetime({x}, '{amount} {u.token}')"
       | .postgres =>
-          return s!"({x} + INTERVAL '{n} {u.token}')"
+          return s!"({x} + INTERVAL '{Text.int n} {u.token}')"
       | .mysql =>
-          return s!"DATE_ADD({x}, INTERVAL {n} {u.token.toUpper})"
+          return s!"DATE_ADD({x}, INTERVAL {Text.int n} {u.upperName})"
   | .dateDiff u a b => do
       let x ← a.compile keys
       let y ← b.compile keys
@@ -497,7 +497,7 @@ def QueryP.compileStmt (dropOrders : Bool := false) : QueryA ts s → CompileM S
   | .distinctC (s := s₀) q => do
       let sub ← withCompileStatement (q.compileStmt dropOrders)
       let alias ← freshAlias
-      let sel := String.intercalate ", " (← aliasSelect alias s₀)
+      let sel := Text.join ", " (← aliasSelect alias s₀)
       return s!"SELECT DISTINCT {sel} FROM ({sub}) {← quote alias}"
   | .limitC (s := s₀) q lim? off? => do
       let inner ← q.compileStmt false
@@ -509,30 +509,30 @@ def QueryP.compileStmt (dropOrders : Bool := false) : QueryA ts s → CompileM S
           -- legal inside the derived table, then make the outer result empty.
           if lim? == some 0 then
             let alias ← freshAlias
-            let sel := String.intercalate ", " (← aliasSelect alias s₀)
-            return s!"SELECT TOP (0) {sel} FROM ({inner}{ob} OFFSET {offN} ROWS FETCH NEXT 1 ROWS ONLY) {← quote alias}"
+            let sel := Text.join ", " (← aliasSelect alias s₀)
+            return s!"SELECT TOP (0) {sel} FROM ({inner}{ob} OFFSET {Text.nat offN} ROWS FETCH NEXT 1 ROWS ONLY) {← quote alias}"
           let fetch := match lim? with
-            | some l => s!" FETCH NEXT {l} ROWS ONLY"
+            | some l => s!" FETCH NEXT {Text.nat l} ROWS ONLY"
             | none => ""
-          return s!"{inner}{ob} OFFSET {offN} ROWS{fetch}"
+          return s!"{inner}{ob} OFFSET {Text.nat offN} ROWS{fetch}"
       | .sqlite =>
           return match lim?, off? with
-            | some l, some o => s!"{inner} LIMIT {l} OFFSET {o}"
-            | some l, none => s!"{inner} LIMIT {l}"
-            | none, some o => s!"{inner} LIMIT -1 OFFSET {o}"
+            | some l, some o => s!"{inner} LIMIT {Text.nat l} OFFSET {Text.nat o}"
+            | some l, none => s!"{inner} LIMIT {Text.nat l}"
+            | none, some o => s!"{inner} LIMIT -1 OFFSET {Text.nat o}"
             | none, none => inner
       | .postgres =>
           return match lim?, off? with
-            | some l, some o => s!"{inner} LIMIT {l} OFFSET {o}"
-            | some l, none => s!"{inner} LIMIT {l}"
-            | none, some o => s!"{inner} OFFSET {o}"
+            | some l, some o => s!"{inner} LIMIT {Text.nat l} OFFSET {Text.nat o}"
+            | some l, none => s!"{inner} LIMIT {Text.nat l}"
+            | none, some o => s!"{inner} OFFSET {Text.nat o}"
             | none, none => inner
       | .mysql =>
           -- MySQL has no bare OFFSET: the documented idiom is a huge LIMIT
           return match lim?, off? with
-            | some l, some o => s!"{inner} LIMIT {l} OFFSET {o}"
-            | some l, none => s!"{inner} LIMIT {l}"
-            | none, some o => s!"{inner} LIMIT 18446744073709551615 OFFSET {o}"
+            | some l, some o => s!"{inner} LIMIT {Text.nat l} OFFSET {Text.nat o}"
+            | some l, none => s!"{inner} LIMIT {Text.nat l}"
+            | none, some o => s!"{inner} LIMIT 18446744073709551615 OFFSET {Text.nat o}"
             | none, none => inner
   | .setOpC (s := s₀) op a b => do
       -- operands need structural parenthesization: PostgreSQL/SQL Server
@@ -546,14 +546,14 @@ def QueryP.compileStmt (dropOrders : Bool := false) : QueryA ts s → CompileM S
         | qa => do
             let sub ← withCompileStatement (qa.compileStmt dropOrders)
             let alias ← freshAlias
-            let sel := String.intercalate ", " (← aliasSelect alias s₀)
+            let sel := Text.join ", " (← aliasSelect alias s₀)
             pure s!"SELECT {sel} FROM ({sub}) {← quote alias}"
       let cb ← match b with
         | .spine sp => withCompileStatement (sp.compileSpine {} (if dropOrders then .inputSel else .defaultSel))
         | qb => do
             let sub ← withCompileStatement (qb.compileStmt dropOrders)
             let alias ← freshAlias
-            let sel := String.intercalate ", " (← aliasSelect alias s₀)
+            let sel := Text.join ", " (← aliasSelect alias s₀)
             pure s!"SELECT {sel} FROM ({sub}) {← quote alias}"
       return s!"{ca} {op.token} {cb}"
 
@@ -566,7 +566,7 @@ def SpineQP.compileSpine : SpineQ ts g s → StmtAcc → SelSpec s → CompileM 
   | .yield r, acc, k => do
       let sel ← (match k, r with
         | .defaultSel, r | .inputSel, r => do
-            pure (String.intercalate ", " (← r.selectList))
+            pure (Text.join ", " (← r.selectList))
         | .countSel, _ => pure "COUNT(*)"
         | .scalarInputSel, .cons e .nil => do
               let value ← valueWrap e.isPredicate (← e.compile)
@@ -574,7 +574,7 @@ def SpineQP.compileSpine : SpineQ ts g s → StmtAcc → SelSpec s → CompileM 
       let head := if acc.distinct then "SELECT DISTINCT" else "SELECT"
       let orderClause :=
         if acc.orders.isEmpty then ""
-        else s!" ORDER BY {String.intercalate ", " acc.orders.toList}"
+        else s!" ORDER BY {Text.join ", " acc.orders.toList}"
       return s!"{head} {sel}{renderFroms acc.froms}{renderWheres acc.wheres}{orderClause}"
   -- The grouped terminal owns its projection and GROUP BY/HAVING tail.
   -- Input modes discard ORDER BY when no LIMIT needs it.
@@ -585,18 +585,18 @@ def SpineQP.compileSpine : SpineQ ts g s → StmtAcc → SelSpec s → CompileM 
       let boundKeys ← rowKeys.compileGroupKeys alias
       let keys : GroupCompileEnv _ := { projectionAlias := alias, keys := boundKeys }
       let items ← r.selectList keys
-      let ksStr := String.intercalate ", " (← boundKeys.groupByItems)
+      let ksStr := Text.join ", " (← boundKeys.groupByItems)
       let hvStr ← hv.compileClause keys
       let ownOb ← (match k with
         | .inputSel | .scalarInputSel => pure ""
         | _ => if ord.isEmpty then pure "" else do
-            pure s!" ORDER BY {String.intercalate ", " (← ord.compileItems keys)}")
+            pure s!" ORDER BY {Text.join ", " (← ord.compileItems keys)}")
       let head := if acc.distinct then "SELECT DISTINCT" else "SELECT"
       let innerItems ← (← get).groupItems.toList.mapM fun (name, sql) => do
         pure s!"{sql} AS {← quote name}"
-      let inner := s!"SELECT {String.intercalate ", " innerItems}{renderFroms acc.froms}{renderWheres acc.wheres}{← projectionBarrier}"
+      let inner := s!"SELECT {Text.join ", " innerItems}{renderFroms acc.froms}{renderWheres acc.wheres}{← projectionBarrier}"
       modify fun st => { st with groupItems := outerItems }
-      return s!"{head} {String.intercalate ", " items} FROM ({inner}) {← quote alias} GROUP BY {ksStr}{hvStr}{ownOb}"
+      return s!"{head} {Text.join ", " items} FROM ({inner}) {← quote alias} GROUP BY {ksStr}{hvStr}{ownOb}"
   | .guard b rest, acc, k => do
       let w ← predWrap b.isPredicate (← b.compile)
       rest.compileSpine { acc with wheres := acc.wheres.push w } k
@@ -607,7 +607,7 @@ def SpineQP.compileSpine : SpineQ ts g s → StmtAcc → SelSpec s → CompileM 
       | .inputSel => rest.compileSpine acc .inputSel
       | .scalarInputSel => rest.compileSpine acc .scalarInputSel
       | .defaultSel =>
-          let rendered := String.intercalate ", " (← compileOrderKeyItems ks)
+          let rendered := Text.join ", " (← compileOrderKeyItems ks)
           rest.compileSpine { acc with orders := acc.orders.push rendered } .defaultSel
   | .fromT (n := nm) (inst := _) _ f, acc, k => do
       let alias ← freshAlias

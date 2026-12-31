@@ -1,5 +1,6 @@
 module
 
+public import LeanLinq.Core.Text
 public import LeanLinq.Core.Types
 public import LeanLinq.Core.Value
 public import LeanLinq.Core.Monad
